@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenChat Gateway</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="load-error-banner" class="load-error-banner hidden">
+    <span id="load-error-text"></span>
+    <button id="load-error-retry" class="btn btn-secondary">Retry</button>
+  </div>
+
+  <div class="app">
+    <!-- Sidebar toggle for small screens -->
+    <button id="sidebar-toggle" class="sidebar-toggle" aria-label="Toggle sidebar">☰</button>
+
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <h1>AI Chat</h1>
+        <button id="new-chat-btn" class="btn btn-primary">+ New Chat</button>
+      </div>
+      <div id="chat-list" class="chat-list">
+        <!-- Chat items injected here -->
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-title">OpenChat Gateway</div>
+        <div class="model-selector-wrap">
+          <label for="model-select">Model:</label>
+          <select id="model-select"></select>
+        </div>
+      </header>
+
+      <section id="conversation" class="conversation">
+        <div class="empty-state" id="empty-state">
+          <p>Select a chat or create a new one to get started.</p>
+        </div>
+      </section>
+
+      <div id="thinking-indicator" class="thinking-indicator hidden">
+        Ana is thinking... (free models can take up to a minute)
+      </div>
+
+      <footer class="input-bar">
+        <textarea id="message-input" placeholder="Type a message... (Enter to send, Shift+Enter for newline)" rows="1"></textarea>
+        <button id="send-btn" class="btn btn-primary">Send</button>
+      </footer>
+    </main>
+  </div>
+
+  <!-- New Chat Modal -->
+  <div id="new-chat-modal" class="modal-overlay hidden">
+    <div class="modal">
+      <h2>New Chat</h2>
+      <label for="new-chat-model">Model</label>
+      <select id="new-chat-model">
+        <option value="">Loading models...</option>
+      </select>
+      <p class="modal-hint">
+        The system prompt for new chats is configured on the server, not here.
+      </p>
+
+      <div class="modal-actions">
+        <button id="new-chat-cancel" class="btn btn-secondary">Cancel</button>
+        <button id="new-chat-create" class="btn btn-primary">Create</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast notifications -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
