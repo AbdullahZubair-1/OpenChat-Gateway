@@ -11,6 +11,7 @@ const state = {
   activeChatId: null,
   activeChat: null, // full chat object for the currently open chat
   sending: false,
+  abortController: null, // lets the Stop button cancel the in-flight stream
 };
 
 // ---------------------------------------------------------------------
@@ -353,24 +354,28 @@ async function handleDeleteChat(chatId) {
 // ---------------------------------------------------------------------
 function setSending(isSending) {
   state.sending = isSending;
-  el.sendBtn.disabled = isSending;
   el.messageInput.disabled = isSending;
+  el.sendBtn.textContent = isSending ? "Stop" : "Send";
   el.thinkingIndicator.classList.toggle("hidden", !isSending);
 }
 
 // Reads the streaming endpoint's Server-Sent Events one network chunk at a
 // time and calls onDelta(text) for each piece of the reply as it arrives,
 // so the UI can render it word-by-word instead of waiting for the full
-// reply. Returns the complete assembled reply text.
-async function streamMessage(chatId, message, model, onDelta) {
+// reply. Returns the complete assembled reply text - including whatever
+// arrived so far if `signal` is aborted (the user clicked Stop), rather
+// than throwing, so a stopped reply is kept instead of discarded.
+async function streamMessage(chatId, message, model, onDelta, signal) {
   let response;
   try {
     response = await fetch(`/chat/${chatId}/message/stream`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ message, model }),
+      signal,
     });
   } catch (networkErr) {
+    if (networkErr.name === "AbortError") return "";
     throw { status: 0, message: "Could not reach the server." };
   }
 
@@ -385,35 +390,40 @@ async function streamMessage(chatId, message, model, onDelta) {
   let buffer = "";
   let fullText = "";
 
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
 
-    let boundary;
-    while ((boundary = buffer.indexOf("\n\n")) !== -1) {
-      const rawEvent = buffer.slice(0, boundary).trim();
-      buffer = buffer.slice(boundary + 2);
-      if (!rawEvent.startsWith("data:")) continue;
+      let boundary;
+      while ((boundary = buffer.indexOf("\n\n")) !== -1) {
+        const rawEvent = buffer.slice(0, boundary).trim();
+        buffer = buffer.slice(boundary + 2);
+        if (!rawEvent.startsWith("data:")) continue;
 
-      let payload;
-      try {
-        payload = JSON.parse(rawEvent.slice(5).trim());
-      } catch (_) {
-        continue;
-      }
+        let payload;
+        try {
+          payload = JSON.parse(rawEvent.slice(5).trim());
+        } catch (_) {
+          continue;
+        }
 
-      if (payload.error) {
-        throw { status: 0, message: payload.error };
-      }
-      if (payload.delta) {
-        fullText += payload.delta;
-        onDelta(payload.delta);
-      }
-      if (payload.done) {
-        return fullText;
+        if (payload.error) {
+          throw { status: 0, message: payload.error };
+        }
+        if (payload.delta) {
+          fullText += payload.delta;
+          onDelta(payload.delta);
+        }
+        if (payload.done) {
+          return fullText;
+        }
       }
     }
+  } catch (err) {
+    if (err && err.name === "AbortError") return fullText;
+    throw err;
   }
 
   return fullText;
@@ -437,6 +447,8 @@ async function handleSendMessage() {
   autoGrowTextarea();
 
   setSending(true);
+  const controller = new AbortController();
+  state.abortController = controller;
 
   // Placeholder assistant message that fills in live as chunks arrive.
   const assistantMsg = { role: "assistant", content: "", timestamp: new Date().toISOString() };
@@ -445,17 +457,33 @@ async function handleSendMessage() {
   el.conversation.scrollTop = el.conversation.scrollHeight;
 
   try {
-    await streamMessage(state.activeChatId, text, selectedModel, (delta) => {
-      el.thinkingIndicator.classList.add("hidden");
-      assistantMsg.content += delta;
-      contentSpan.textContent += delta;
-      el.conversation.scrollTop = el.conversation.scrollHeight;
-    });
+    await streamMessage(
+      state.activeChatId,
+      text,
+      selectedModel,
+      (delta) => {
+        el.thinkingIndicator.classList.add("hidden");
+        assistantMsg.content += delta;
+        contentSpan.textContent += delta;
+        el.conversation.scrollTop = el.conversation.scrollHeight;
+      },
+      controller.signal
+    );
 
     if (!assistantMsg.content) {
-      throw { status: 0, message: "AI service is temporarily unavailable." };
+      if (controller.signal.aborted) {
+        // Stopped before anything arrived - just drop the empty bubble,
+        // no error to show for something the user chose to do.
+        state.activeChat.messages.pop();
+        renderConversation();
+      } else {
+        throw { status: 0, message: "AI service is temporarily unavailable." };
+      }
+    } else {
+      // The backend already saved whatever text arrived (full or, if
+      // stopped, partial) - refresh the sidebar's message count either way.
+      loadChatList();
     }
-    loadChatList(); // refresh message counts in sidebar
   } catch (err) {
     // Roll back the optimistic user message and empty assistant placeholder
     // on failure so the UI matches what's actually stored (the backend
@@ -466,6 +494,7 @@ async function handleSendMessage() {
     showToast(err.message, true);
   } finally {
     setSending(false);
+    state.abortController = null;
   }
 }
 
@@ -484,7 +513,13 @@ el.newChatModal.addEventListener("click", (evt) => {
   if (evt.target === el.newChatModal) closeNewChatModal();
 });
 
-el.sendBtn.addEventListener("click", handleSendMessage);
+el.sendBtn.addEventListener("click", () => {
+  if (state.sending) {
+    state.abortController?.abort();
+  } else {
+    handleSendMessage();
+  }
+});
 el.messageInput.addEventListener("keydown", (evt) => {
   if (evt.key === "Enter" && !evt.shiftKey) {
     evt.preventDefault();

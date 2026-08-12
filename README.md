@@ -207,6 +207,14 @@ The plain non-streaming `POST /chat/{chat_id}/message` endpoint still exists
 and works exactly as before - use it directly (e.g. from `curl` or Swagger)
 if you just want the complete reply in one response.
 
+**Stopping a reply mid-generation:** the frontend cancels the in-flight
+`fetch()` (via `AbortController`) when you click **Stop**. On the backend,
+`send_message_stream`'s generator is cancelled when the client disconnects;
+a `finally` block saves whatever text had already arrived before that point,
+so a stopped reply is kept in the chat's history instead of being discarded
+- the same way ChatGPT handles it. Nothing is saved if you stop before any
+text arrives at all.
+
 The system prompt (`DEFAULT_SYSTEM_PROMPT` in `main.py` / `.env`) asks the
 model to keep replies short and in plain text - no markdown tables,
 headings, or emoji - so responses read like a normal chat instead of a
@@ -255,12 +263,16 @@ traces or secrets are ever included.
 
 ## 16. Frontend usage
 
-- Click **+ New Chat**, pick a model and (optionally) a system prompt, then
-  **Create**.
+- Click **+ New Chat**, pick a model, then **Create**. (The system prompt is
+  fixed server-side - see section 12a - so there's no field for it here.)
 - Pick a model from the top-bar dropdown before sending a message - each
   message can use a different model.
 - Type a message and press **Enter** to send (**Shift+Enter** for a new
   line).
+- While Ana is replying, the **Send** button becomes a **Stop** button -
+  click it to cancel the reply mid-generation. Whatever text arrived before
+  you stopped it is kept, both on screen and saved to the chat, the same way
+  ChatGPT keeps a stopped reply instead of discarding it.
 - Click any chat in the sidebar to load it; the active chat is highlighted.
 - Click the **✕** on a chat to delete it (with a confirmation prompt).
 - On small screens, use the **☰** button to open/close the sidebar.

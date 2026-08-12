@@ -249,9 +249,17 @@ async def send_message_stream(chat_id: str, body: SendMessageRequest) -> Streami
             # route on failure.
             yield f"data: {json.dumps({'error': str(exc)})}\n\n"
             return
+        finally:
+            # If the client disconnects mid-stream (e.g. the user clicked
+            # "Stop"), this generator is cancelled here rather than reaching
+            # the code below - but whatever text arrived before that point
+            # is still worth keeping, the same way ChatGPT keeps a stopped
+            # reply instead of discarding it. Nothing is saved if the user
+            # stopped before any text arrived at all.
+            if collected:
+                chat.messages.append(Message(role="assistant", content=collected))
+                save_chat(chat)
 
-        chat.messages.append(Message(role="assistant", content=collected))
-        save_chat(chat)
         yield f"data: {json.dumps({'done': True, 'model': model_for_this_request})}\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
